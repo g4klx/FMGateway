@@ -1,5 +1,6 @@
 /*
  *   Copyright (C) 2022,2023,2025,2026 by Jonathan Naylor G4KLX
+ *   Copyright (C) 2026 ZUM Radio, Inc.
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -25,6 +26,8 @@
 
 #include <vector>
 #include <string>
+#include <mutex>
+#include <atomic>
 
 enum class MQTT_QOS : int {
 	AT_MODE_ONCE  = 0,
@@ -42,6 +45,10 @@ public:
 	bool publish(const char* topic, const char* text);
 	bool publish(const char* topic, const std::string& text);
 	bool publish(const char* topic, const unsigned char* data, unsigned int len);
+	void updateIAXStatus(const std::string& json);
+	void publishIAXEvent(const std::string& json);
+	void updateActivityStatus(const std::string& json);
+	void publishActivityEvent(const std::string& json);
 
 	void close();
 
@@ -56,7 +63,10 @@ private:
 	unsigned int   m_keepalive;
 	MQTT_QOS       m_qos;
 	mosquitto*     m_mosq;
-	bool           m_connected;
+	std::atomic<bool> m_connected;
+	std::mutex     m_statusMutex;
+	std::string    m_lastIAXStatus;
+	std::string    m_lastActivityStatus;
 
 	static void onConnect(mosquitto* mosq, void* obj, int rc);
 	static void onSubscribe(mosquitto* mosq, void* obj, int mid, int qosCount, const int* grantedQOS);

@@ -1,5 +1,6 @@
 /*
  *   Copyright (C) 2015,2016,2017,2018,2020,2021,2024,2025 by Jonathan Naylor G4KLX
+ *   Copyright (C) 2026 ZUM Radio, Inc.
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -50,6 +51,7 @@ m_mqttAddress("127.0.0.1"),
 m_mqttPort(1883U),
 m_mqttKeepalive(60U),
 m_mqttName("fm-gateway"),
+m_mqttControlEnabled(false),
 m_mqttAuthEnabled(false),
 m_mqttUsername(),
 m_mqttPassword(),
@@ -70,13 +72,17 @@ m_rawRemotePort(0U),
 m_rawSampleRate(8000U),
 m_rawSquelchFile(),
 m_rawDebug(false),
-m_iaxLocalAddress("127.0.0.1"),
 m_iaxLocalPort(0U),
-m_iaxRemoteAddress("127.0.0.1"),
-m_iaxRemotePort(0U),
-m_iaxUsername(),
+m_iaxHostsFile1(),
+m_iaxHostsFile2(),
+m_iaxAuthAddress("register.allstarlink.org"),
+m_iaxAuthPort(4569U),
 m_iaxPassword(),
-m_iaxNode(),
+m_iaxSourceId(),
+m_iaxDestinationId(),
+m_iaxAutoConnect(false),
+m_iaxVoicePrompts(false),
+m_iaxVoicePath("./voice"),
 m_iaxDebug(false),
 m_vafmLocalAddress("0.0.0.0"),
 m_vafmLocalPort(0U),
@@ -179,6 +185,8 @@ bool CConf::read()
 				m_mqttKeepalive = (unsigned int)::atoi(value);
 			else if (::strcmp(key, "Name") == 0)
 				m_mqttName = value;
+			else if (::strcmp(key, "ControlEnabled") == 0)
+				m_mqttControlEnabled = ::atoi(value) == 1;
 			else if (::strcmp(key, "Auth") == 0)
 				m_mqttAuthEnabled = ::atoi(value) == 1;
 			else if (::strcmp(key, "Username") == 0)
@@ -223,20 +231,22 @@ bool CConf::read()
 			else if (::strcmp(key, "Debug") == 0)
 				m_rawDebug = ::atoi(value) == 1;
 		} else if (section == SECTION::IAX_NETWORK) {
-			if (::strcmp(key, "LocalAddress") == 0)
-				m_iaxLocalAddress = value;
-			else if (::strcmp(key, "LocalPort") == 0)
+			if (::strcmp(key, "LocalPort") == 0)
 				m_iaxLocalPort = uint16_t(::atoi(value));
-			else if (::strcmp(key, "RemoteAddress") == 0)
-				m_iaxRemoteAddress = value;
-			else if (::strcmp(key, "RemotePort") == 0)
-				m_iaxRemotePort = uint16_t(::atoi(value));
-			else if (::strcmp(key, "Username") == 0)
-				m_iaxUsername = value;
+			else if (::strcmp(key, "AuthAddress") == 0)
+				m_iaxAuthAddress = value;
+			else if (::strcmp(key, "AuthPort") == 0)
+				m_iaxAuthPort = uint16_t(::atoi(value));
 			else if (::strcmp(key, "Password") == 0)
 				m_iaxPassword = value;
-			else if (::strcmp(key, "Node") == 0)
-				m_iaxNode = value;
+			else if (::strcmp(key, "SourceId") == 0)
+				m_iaxSourceId = value;
+			else if (::strcmp(key, "AutoConnect") == 0)
+				m_iaxAutoConnect = ::atoi(value) == 1;
+			else if (::strcmp(key, "VoicePrompts") == 0)
+				m_iaxVoicePrompts = ::atoi(value) == 1;
+			else if (::strcmp(key, "VoicePath") == 0)
+				m_iaxVoicePath = value;
 			else if (::strcmp(key, "Debug") == 0)
 				m_iaxDebug = ::atoi(value) == 1;
 		} else if (section == SECTION::VAFM_NETWORK) {
@@ -312,6 +322,11 @@ unsigned int CConf::getMQTTKeepalive() const
 std::string CConf::getMQTTName() const
 {
 	return m_mqttName;
+}
+
+bool CConf::getMQTTControlEnabled() const
+{
+	return m_mqttControlEnabled;
 }
 
 bool CConf::getMQTTAuthEnabled() const
@@ -414,29 +429,29 @@ bool CConf::getRAWDebug() const
 	return m_rawDebug;
 }
 
-std::string CConf::getIAXLocalAddress() const
-{
-	return m_iaxLocalAddress;
-}
-
 uint16_t CConf::getIAXLocalPort() const
 {
 	return m_iaxLocalPort;
 }
 
-std::string CConf::getIAXRemoteAddress() const
+std::string CConf::getIAXHostsFile1() const
 {
-	return m_iaxRemoteAddress;
+	return m_iaxHostsFile1;
 }
 
-uint16_t CConf::getIAXRemotePort() const
+std::string CConf::getIAXHostsFile2() const
 {
-	return m_iaxRemotePort;
+	return m_iaxHostsFile2;
 }
 
-std::string CConf::getIAXUsername() const
+std::string CConf::getIAXAuthAddress() const
 {
-	return m_iaxUsername;
+	return m_iaxAuthAddress;
+}
+
+uint16_t CConf::getIAXAuthPort() const
+{
+	return m_iaxAuthPort;
 }
 
 std::string CConf::getIAXPassword() const
@@ -444,9 +459,29 @@ std::string CConf::getIAXPassword() const
 	return m_iaxPassword;
 }
 
-std::string CConf::getIAXNode() const
+std::string CConf::getIAXSourceId() const
 {
-	return m_iaxNode;
+	return m_iaxSourceId;
+}
+
+std::string CConf::getIAXDestinationId() const
+{
+	return m_iaxDestinationId;
+}
+
+bool CConf::getIAXAutoConnect() const
+{
+	return m_iaxAutoConnect;
+}
+
+bool CConf::getIAXVoicePrompts() const
+{
+	return m_iaxVoicePrompts;
+}
+
+std::string CConf::getIAXVoicePath() const
+{
+	return m_iaxVoicePath;
 }
 
 bool CConf::getIAXDebug() const

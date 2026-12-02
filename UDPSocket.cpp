@@ -1,5 +1,6 @@
 /*
  *   Copyright (C) 2006-2016,2020,2024,2025 by Jonathan Naylor G4KLX
+ *   Copyright (C) 2026 ZUM Radio, Inc.
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -20,10 +21,10 @@
 #include "Log.h"
 
 #include <cassert>
+#include <cstring>
 
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <cerrno>
-#include <cstring>
 #endif
 
 CUDPSocket::CUDPSocket(const std::string& address, unsigned short port) :
@@ -34,7 +35,8 @@ m_fd(INVALID_SOCKET),
 #else
 m_fd(-1),
 #endif
-m_af(AF_UNSPEC)
+m_af(AF_UNSPEC),
+m_dualStack(false)
 {
 }
 
@@ -46,7 +48,8 @@ m_fd(INVALID_SOCKET),
 #else
 m_fd(-1),
 #endif
-m_af(AF_UNSPEC)
+m_af(AF_UNSPEC),
+m_dualStack(false)
 {
 }
 
@@ -84,7 +87,7 @@ int CUDPSocket::lookup(const std::string& hostname, unsigned short port, sockadd
 	std::string portstr = std::to_string(port);
 	struct addrinfo *res;
 
-	/* Port is always digits, no needs to lookup service */
+	// Port is always digits, no need to look up a service name.
 	hints.ai_flags |= AI_NUMERICSERV;
 
 	int err = ::getaddrinfo(hostname.empty() ? NULL : hostname.c_str(), portstr.c_str(), &hints, &res);
@@ -101,6 +104,84 @@ int CUDPSocket::lookup(const std::string& hostname, unsigned short port, sockadd
 	address_length = (unsigned int)res->ai_addrlen;
 
 	::memcpy(&addr, res->ai_addr, address_length);
+
+	::freeaddrinfo(res);
+
+	return 0;
+}
+
+int CUDPSocket::lookupDualStack(const std::string& hostname, unsigned short port, sockaddr_storage& addr, unsigned int& address_length)
+{
+	std::string portstr = std::to_string(port);
+
+	struct addrinfo hints;
+	::memset(&hints, 0x00U, sizeof(hints));
+
+	hints.ai_family   = AF_UNSPEC;
+	hints.ai_socktype = SOCK_DGRAM;
+	hints.ai_protocol = IPPROTO_UDP;
+	hints.ai_flags    = AI_ADDRCONFIG | AI_NUMERICSERV;
+
+	struct addrinfo* res = nullptr;
+
+	int err = ::getaddrinfo(
+		hostname.empty() ? NULL : hostname.c_str(),
+		portstr.c_str(),
+		&hints,
+		&res);
+
+	if (err != 0) {
+		::memset(&addr, 0x00U, sizeof(addr));
+		address_length = 0U;
+		LogError("Cannot find address for host %s", hostname.c_str());
+		return err;
+	}
+
+	struct addrinfo* selected = nullptr;
+
+	// getaddrinfo() returns addresses in the operating system's preferred
+	// order. Use the first usable IPv4 or IPv6 result.
+	for (struct addrinfo* p = res; p != nullptr; p = p->ai_next) {
+		if ((p->ai_family == AF_INET6) || (p->ai_family == AF_INET)) {
+			selected = p;
+			break;
+		}
+	}
+
+	if (selected == nullptr) {
+		::freeaddrinfo(res);
+
+		::memset(&addr, 0x00U, sizeof(addr));
+		address_length = 0U;
+
+		LogError("No usable IPv4 or IPv6 address for host %s", hostname.c_str());
+		return EAI_FAMILY;
+	}
+
+	::memset(&addr, 0x00U, sizeof(addr));
+
+	if (selected->ai_family == AF_INET6) {
+		address_length = (unsigned int)selected->ai_addrlen;
+		::memcpy(&addr, selected->ai_addr, address_length);
+	} else {
+		// One IPv6 dual-stack socket can address an IPv4 peer by using
+		// the IPv4-mapped IPv6 form ::ffff:a.b.c.d.
+		const sockaddr_in* in4 = (const sockaddr_in*)selected->ai_addr;
+
+		sockaddr_in6 in6;
+		::memset(&in6, 0x00U, sizeof(in6));
+
+		in6.sin6_family = AF_INET6;
+		in6.sin6_port   = in4->sin_port;
+
+		in6.sin6_addr.s6_addr[10U] = 0xFFU;
+		in6.sin6_addr.s6_addr[11U] = 0xFFU;
+
+		::memcpy(&in6.sin6_addr.s6_addr[12U], &in4->sin_addr, sizeof(in4->sin_addr));
+
+		address_length = sizeof(in6);
+		::memcpy(&addr, &in6, address_length);
+	}
 
 	::freeaddrinfo(res);
 
@@ -157,6 +238,15 @@ bool CUDPSocket::isNone(const sockaddr_storage& addr)
 bool CUDPSocket::open(const sockaddr_storage& address)
 {
 	m_af = address.ss_family;
+	m_dualStack = false;
+
+	return open();
+}
+
+bool CUDPSocket::openDualStack()
+{
+	m_af        = AF_INET6;
+	m_dualStack = true;
 
 	return open();
 }
@@ -187,17 +277,36 @@ bool CUDPSocket::open()
 	m_af = addr.ss_family;
 
 	m_fd = ::socket(m_af, SOCK_DGRAM, 0);
-	if (m_fd < 0) {
+
 #if defined(_WIN32) || defined(_WIN64)
+	if (m_fd == INVALID_SOCKET) {
 		LogError("Cannot create the UDP socket, err: %lu", ::GetLastError());
-#else
-		LogError("Cannot create the UDP socket, err: %d", errno);
-#endif
 		return false;
+	}
+#else
+	if (m_fd < 0) {
+		LogError("Cannot create the UDP socket, err: %d", errno);
+		return false;
+	}
+#endif
+
+	if ((m_af == AF_INET6) && m_dualStack) {
+		int v6Only = 0;
+
+		if (::setsockopt(m_fd, IPPROTO_IPV6, IPV6_V6ONLY, (char*)&v6Only, sizeof(v6Only)) == -1) {
+#if defined(_WIN32) || defined(_WIN64)
+			LogError("Cannot enable the dual-stack UDP socket, err: %lu", ::GetLastError());
+#else
+			LogError("Cannot enable the dual-stack UDP socket, err: %d", errno);
+#endif
+			close();
+			return false;
+		}
 	}
 
 	if (m_localPort > 0U) {
 		int reuse = 1;
+
 		if (::setsockopt(m_fd, SOL_SOCKET, SO_REUSEADDR, (char *)&reuse, sizeof(reuse)) == -1) {
 #if defined(_WIN32) || defined(_WIN64)
 			LogError("Cannot set the UDP socket option, err: %lu", ::GetLastError());
@@ -218,7 +327,10 @@ bool CUDPSocket::open()
 			return false;
 		}
 
-		LogInfo("Opening UDP port on %hu", m_localPort);
+		if (m_dualStack)
+			LogInfo("Opening dual-stack UDP port on %hu", m_localPort);
+		else
+			LogInfo("Opening UDP port on %hu", m_localPort);
 	}
 
 	return true;
@@ -226,7 +338,7 @@ bool CUDPSocket::open()
 
 int CUDPSocket::read(unsigned char* buffer, unsigned int length, sockaddr_storage& address, unsigned int &addressLength)
 {
-	assert(buffer != nullptr);
+	assert(buffer != NULL);
 	assert(length > 0U);
 
 #if defined(_WIN32) || defined(_WIN64)
@@ -237,7 +349,7 @@ int CUDPSocket::read(unsigned char* buffer, unsigned int length, sockaddr_storag
 		return 0;
 #endif
 
-	// Check that the readfrom() won't block
+	// Check that the recvfrom() won't block.
 	struct pollfd pfd;
 	pfd.fd      = m_fd;
 	pfd.events  = POLLIN;
@@ -245,10 +357,11 @@ int CUDPSocket::read(unsigned char* buffer, unsigned int length, sockaddr_storag
 
 	// Return immediately
 #if defined(_WIN32) || defined(_WIN64)
-	int ret = WSAPoll(&pfd, 1, 0);
+	int ret = ::WSAPoll(&pfd, 1, 0);
 #else
 	int ret = ::poll(&pfd, 1, 0);
 #endif
+
 	if (ret < 0) {
 #if defined(_WIN32) || defined(_WIN64)
 		LogError("Error returned from UDP poll, err: %lu", ::GetLastError());
@@ -263,15 +376,12 @@ int CUDPSocket::read(unsigned char* buffer, unsigned int length, sockaddr_storag
 
 #if defined(_WIN32) || defined(_WIN64)
 	int size = sizeof(sockaddr_storage);
+	int len = ::recvfrom(m_fd, (char*)buffer, length, 0, (sockaddr*)&address, &size);
 #else
 	socklen_t size = sizeof(sockaddr_storage);
+	ssize_t len = ::recvfrom(m_fd, (char*)buffer, length, 0, (sockaddr*)&address, &size);
 #endif
 
-#if defined(_WIN32) || defined(_WIN64)
-	int len = ::recvfrom(m_fd, (char*)buffer, length, 0, (sockaddr *)&address, &size);
-#else
-	ssize_t len = ::recvfrom(m_fd, (char*)buffer, length, 0, (sockaddr *)&address, &size);
-#endif
 	if (len <= 0) {
 #if defined(_WIN32) || defined(_WIN64)
 		LogError("Error returned from recvfrom, err: %lu", ::GetLastError());
@@ -289,13 +399,14 @@ int CUDPSocket::read(unsigned char* buffer, unsigned int length, sockaddr_storag
 
 	addressLength = size;
 
-	return len;
+	return (int)len;
 }
 
 bool CUDPSocket::write(const unsigned char* buffer, unsigned int length, const sockaddr_storage& address, unsigned int addressLength)
 {
-	assert(buffer != nullptr);
+	assert(buffer != NULL);
 	assert(length > 0U);
+
 #if defined(_WIN32) || defined(_WIN64)
 	assert(m_fd != INVALID_SOCKET);
 #else

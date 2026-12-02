@@ -1,5 +1,6 @@
 /*
  *   Copyright (C) 2015,2016,2017,2018,2020,2021,2024,2025 by Jonathan Naylor G4KLX
+ *   Copyright (C) 2026 ZUM Radio, Inc.
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -46,6 +47,7 @@ public:
 	uint16_t     getMQTTPort() const;
 	unsigned int getMQTTKeepalive() const;
 	std::string  getMQTTName() const;
+	bool         getMQTTControlEnabled() const;
 	bool         getMQTTAuthEnabled() const;
 	std::string  getMQTTUsername() const;
 	std::string  getMQTTPassword() const;
@@ -74,13 +76,17 @@ public:
 	bool         getRAWDebug() const;
 
 	// The IAX Network section
-	std::string  getIAXLocalAddress() const;
 	uint16_t     getIAXLocalPort() const;
-	std::string  getIAXRemoteAddress() const;
-	uint16_t     getIAXRemotePort() const;
-	std::string  getIAXUsername() const;
+	std::string  getIAXHostsFile1() const;
+	std::string  getIAXHostsFile2() const;
+	std::string  getIAXAuthAddress() const;
+	uint16_t     getIAXAuthPort() const;
 	std::string  getIAXPassword() const;
-	std::string  getIAXNode() const;
+	std::string  getIAXSourceId() const;
+	std::string  getIAXDestinationId() const;
+	bool         getIAXAutoConnect() const;
+	bool         getIAXVoicePrompts() const;
+	std::string  getIAXVoicePath() const;
 	bool         getIAXDebug() const;
 
 	// The VAFM Network section
@@ -107,6 +113,7 @@ private:
 	uint16_t     m_mqttPort;
 	unsigned int m_mqttKeepalive;
 	std::string  m_mqttName;
+	bool         m_mqttControlEnabled;
 	bool         m_mqttAuthEnabled;
 	std::string  m_mqttUsername;
 	std::string  m_mqttPassword;
@@ -131,13 +138,17 @@ private:
 	std::string  m_rawSquelchFile;
 	bool         m_rawDebug;
 
-	std::string  m_iaxLocalAddress;
 	uint16_t     m_iaxLocalPort;
-	std::string  m_iaxRemoteAddress;
-	uint16_t     m_iaxRemotePort;
-	std::string  m_iaxUsername;
+	std::string  m_iaxHostsFile1;
+	std::string  m_iaxHostsFile2;
+	std::string  m_iaxAuthAddress;
+	uint16_t     m_iaxAuthPort;
 	std::string  m_iaxPassword;
-	std::string  m_iaxNode;
+	std::string  m_iaxSourceId;
+	std::string  m_iaxDestinationId;
+	bool         m_iaxAutoConnect;
+	bool         m_iaxVoicePrompts;
+	std::string  m_iaxVoicePath;
 	bool         m_iaxDebug;
 
 	std::string  m_vafmLocalAddress;

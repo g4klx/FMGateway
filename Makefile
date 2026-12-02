@@ -7,7 +7,7 @@ LDFLAGS = -g
 # Build VAFM support with: make VAFM=1
 
 CFLAGS  = -g -O3 -Wall -MMD -MD -pthread
-LIBS    = -lpthread -lmd -lmosquitto
+LIBS    = -lpthread -lmd -lmosquitto -lresolv
 
 SRCS = $(wildcard *.cpp)
 

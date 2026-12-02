@@ -1,5 +1,6 @@
 /*
  *   Copyright (C) 2009-2011,2013,2015,2016,2020,2024,2025 by Jonathan Naylor G4KLX
+ *   Copyright (C) 2026 ZUM Radio, Inc.
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -49,8 +50,9 @@ public:
 
 	bool open();
 	bool open(const sockaddr_storage& address);
+	bool openDualStack();
 
-	int  read(unsigned char* buffer, unsigned int length, sockaddr_storage& address, unsigned int &addressLength);
+	int  read(unsigned char* buffer, unsigned int length, sockaddr_storage& address, unsigned int& addressLength);
 	bool write(const unsigned char* buffer, unsigned int length, const sockaddr_storage& address, unsigned int addressLength);
 
 	void close();
@@ -60,6 +62,11 @@ public:
 
 	static int lookup(const std::string& hostName, unsigned short port, sockaddr_storage& address, unsigned int& addressLength);
 	static int lookup(const std::string& hostName, unsigned short port, sockaddr_storage& address, unsigned int& addressLength, struct addrinfo& hints);
+
+	// Resolve an IPv4 or IPv6 peer for use with an IPv6 dual-stack socket.
+	// Native IPv6 addresses remain IPv6. IPv4 addresses are converted to
+	// IPv4-mapped IPv6 addresses (::ffff:a.b.c.d).
+	static int lookupDualStack(const std::string& hostName, unsigned short port, sockaddr_storage& address, unsigned int& addressLength);
 
 	static bool match(const sockaddr_storage& addr1, const sockaddr_storage& addr2, IPMATCHTYPE type = IPMATCHTYPE::ADDRESS_AND_PORT);
 
@@ -75,6 +82,7 @@ private:
 	int            m_fd;
 	sa_family_t    m_af;
 #endif
+	bool           m_dualStack;
 };
 
 #endif

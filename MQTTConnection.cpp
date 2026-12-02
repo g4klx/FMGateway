@@ -1,5 +1,6 @@
 /*
  *   Copyright (C) 2022,2023,2025 by Jonathan Naylor G4KLX
+ *   Copyright (C) 2026 ZUM Radio, Inc.
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -78,13 +79,18 @@ bool CMQTTConnection::open()
 	::mosquitto_subscribe_callback_set(m_mosq, onSubscribe);
 	::mosquitto_message_callback_set(m_mosq, onMessage);
 	::mosquitto_disconnect_callback_set(m_mosq, onDisconnect);
+	::mosquitto_reconnect_delay_set(m_mosq, 2U, 30U, true);
 
-	// Use asynchronous connection to prevent the gateway from blocking if the broker is down
+	const std::string willTopic = m_name + "/iax/status";
+	const char* offline = "{\"registration\":\"unknown\",\"connection\":\"offline\",\"reason\":\"gateway_unavailable\"}";
+	::mosquitto_will_set(m_mosq, willTopic.c_str(), (int)::strlen(offline), offline, 1, true);
+
 	int rc = ::mosquitto_connect_async(m_mosq, m_host.c_str(), m_port, m_keepalive);
 	if (rc != MOSQ_ERR_SUCCESS) {
-		// Do not destroy m_mosq and do not return false.
-		// Mosquitto will try to reconnect in the background. Just warn the user.
-		::fprintf(stderr, "MQTT Warning: Unable to connect immediately (will keep trying): %s\n", ::mosquitto_strerror(rc));
+		::mosquitto_destroy(m_mosq);
+		m_mosq = nullptr;
+		::fprintf(stderr, "MQTT Error connecting: %s\n", ::mosquitto_strerror(rc));
+		return false;
 	}
 
 	rc = ::mosquitto_loop_start(m_mosq);
@@ -97,6 +103,47 @@ bool CMQTTConnection::open()
 	}
 
 	return true;
+}
+
+void CMQTTConnection::updateIAXStatus(const std::string& json)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_statusMutex);
+		m_lastIAXStatus = json;
+	}
+
+	if (m_connected) {
+		const std::string topic = m_name + "/iax/status";
+		::mosquitto_publish(m_mosq, nullptr, topic.c_str(), (int)json.size(), json.c_str(), 1, true);
+	}
+}
+
+void CMQTTConnection::publishIAXEvent(const std::string& json)
+{
+	if (!m_connected)
+		return;
+	const std::string topic = m_name + "/iax/event";
+	::mosquitto_publish(m_mosq, nullptr, topic.c_str(), (int)json.size(), json.c_str(), 1, false);
+}
+
+void CMQTTConnection::updateActivityStatus(const std::string& json)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_statusMutex);
+		m_lastActivityStatus = json;
+	}
+	if (m_connected) {
+		const std::string topic = m_name + "/activity/status";
+		::mosquitto_publish(m_mosq, nullptr, topic.c_str(), (int)json.size(), json.c_str(), 1, true);
+	}
+}
+
+void CMQTTConnection::publishActivityEvent(const std::string& json)
+{
+	if (!m_connected)
+		return;
+	const std::string topic = m_name + "/activity/event";
+	::mosquitto_publish(m_mosq, nullptr, topic.c_str(), (int)json.size(), json.c_str(), 1, false);
 }
 
 bool CMQTTConnection::publish(const char* topic, const char* text)
@@ -162,6 +209,18 @@ void CMQTTConnection::onConnect(mosquitto* mosq, void* obj, int rc)
 	if (rc != 0) {
 		::mosquitto_disconnect(mosq);
 		return;
+	}
+	CMQTTConnection* connected = static_cast<CMQTTConnection*>(obj);
+	{
+		std::lock_guard<std::mutex> lock(connected->m_statusMutex);
+		if (!connected->m_lastIAXStatus.empty()) {
+			const std::string topic = connected->m_name + "/iax/status";
+			::mosquitto_publish(mosq, nullptr, topic.c_str(), (int)connected->m_lastIAXStatus.size(), connected->m_lastIAXStatus.c_str(), 1, true);
+		}
+		if (!connected->m_lastActivityStatus.empty()) {
+			const std::string topic = connected->m_name + "/activity/status";
+			::mosquitto_publish(mosq, nullptr, topic.c_str(), (int)connected->m_lastActivityStatus.size(), connected->m_lastActivityStatus.c_str(), 1, true);
+		}
 	}
 
 	CMQTTConnection* p = static_cast<CMQTTConnection*>(obj);

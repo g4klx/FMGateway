@@ -163,6 +163,7 @@
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="ASLControl.h" />
     <ClInclude Include="Conf.h" />
     <ClInclude Include="FMGateway.h" />
     <ClInclude Include="FMNetwork.h" />
@@ -181,6 +182,7 @@
     <ClInclude Include="Version.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="ASLControl.cpp" />
     <ClCompile Include="Conf.cpp" />
     <ClCompile Include="FMGateway.cpp" />
     <ClCompile Include="FMNetwork.cpp" />
