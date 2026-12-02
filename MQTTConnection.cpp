@@ -85,12 +85,12 @@ bool CMQTTConnection::open()
 	const char* offline = "{\"registration\":\"unknown\",\"connection\":\"offline\",\"reason\":\"gateway_unavailable\"}";
 	::mosquitto_will_set(m_mosq, willTopic.c_str(), (int)::strlen(offline), offline, 1, true);
 
+	// Use asynchronous connection to prevent the gateway from blocking if the broker is down
 	int rc = ::mosquitto_connect_async(m_mosq, m_host.c_str(), m_port, m_keepalive);
 	if (rc != MOSQ_ERR_SUCCESS) {
-		::mosquitto_destroy(m_mosq);
-		m_mosq = nullptr;
-		::fprintf(stderr, "MQTT Error connecting: %s\n", ::mosquitto_strerror(rc));
-		return false;
+		// Do not destroy m_mosq and do not return false.
+		// Mosquitto will try to reconnect in the background. Just warn the user.
+		::fprintf(stderr, "MQTT Warning: Unable to connect immediately (will keep trying): %s\n", ::mosquitto_strerror(rc));
 	}
 
 	rc = ::mosquitto_loop_start(m_mosq);
